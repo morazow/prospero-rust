@@ -1,4 +1,5 @@
-use prospero::{parse, VirtualMachine};
+use prospero::parser::parse;
+use prospero::vm::VirtualMachine;
 use std::env;
 use std::error::Error;
 use std::fs;

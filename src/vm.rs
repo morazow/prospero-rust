@@ -1,3 +1,9 @@
+use crate::parser::OpCode;
+use crate::parser::Program;
+use crate::parser::Value;
+
+use std::collections::HashMap;
+
 pub struct VirtualMachine {
     width: u32,
     height: u32,
@@ -45,7 +51,7 @@ impl VirtualMachine {
                 let y = (j as f64 / self.height as f64) * 2.0 - 1.0;
 
                 let result = self.run(program, x, y);
-                let color = ((result + 1.0) / 2.0 * 255.0).round().max(0.0).min(255.0) as u8;
+                let color = ((result + 1.0) / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
 
                 let offset = ((j * self.width + i) * 3) as usize;
                 self.image_buffer[offset] = color;
@@ -72,11 +78,11 @@ impl VirtualMachine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::parse;
 
     #[test]
     fn test_vm_simple() {
-        let code = "_0 const 0.5
-";
+        let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
         let mut vm = VirtualMachine::new(10, 10);
         let result = vm.run(&program, 0.0, 0.0);
@@ -85,8 +91,7 @@ mod tests {
 
     #[test]
     fn test_render_simple() {
-        let code = "_0 const 0.5
-";
+        let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
         let mut vm = VirtualMachine::new(2, 2);
         vm.render(&program);
