@@ -1,8 +1,8 @@
 use clap::{Parser, ValueEnum};
 use inkwell::context::Context;
 use prospero::backends::llvm::LLVMEngine;
+use prospero::backends::vm::VirtualMachine;
 use prospero::parser::parse;
-use prospero::vm::VirtualMachine;
 use std::error::Error;
 use std::fs;
 

@@ -20,7 +20,7 @@ impl VirtualMachine {
         }
     }
 
-    pub fn run(&mut self, program: &Program, x: f64, y: f64) -> f64 {
+    fn run(&mut self, program: &Program, x: f64, y: f64) -> f64 {
         let mut results: HashMap<Value, f64> = HashMap::new();
         let mut final_id = 0;
 

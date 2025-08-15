@@ -167,12 +167,7 @@ impl<'ctx> LLVMEngine<'ctx> {
         }
     }
 
-    pub fn run(
-        &self,
-        _function: FunctionValue<'ctx>,
-        x: f64,
-        y: f64,
-    ) -> Result<f64, Box<dyn Error>> {
+    fn run(&self, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
         unsafe {
             let compiled_fn: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(
                 self.execution_engine
@@ -184,14 +179,14 @@ impl<'ctx> LLVMEngine<'ctx> {
     }
 
     pub fn render(&mut self, program: &Program) -> Result<(), Box<dyn Error>> {
-        let compiled_fn = self.compile_program(program)?;
+        self.compile_program(program)?;
 
         for j in 0..self.height {
             for i in 0..self.width {
                 let x = (i as f64 / self.width as f64) * 2.0 - 1.0;
                 let y = (j as f64 / self.height as f64) * 2.0 - 1.0;
 
-                let result = self.run(compiled_fn, x, y)?;
+                let result = self.run(x, y)?;
                 let color = ((result + 1.0) / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
 
                 let offset = ((j * self.width + i) * 3) as usize;
@@ -224,8 +219,8 @@ mod tests {
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 0.0, 0.0).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 0.5).abs() < 1e-10);
     }
 
@@ -236,8 +231,8 @@ mod tests {
         let code = "_0 var-x\n_1 var-y\n_2 add _0 _1\n";
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 0.3, 0.7).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(0.3, 0.7).unwrap();
         assert!((result - 1.0).abs() < 1e-10);
     }
 
@@ -254,8 +249,8 @@ _4 mul _2 _3
 "#;
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 0.0, 0.0).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 91.0).abs() < 1e-10);
     }
 
@@ -272,8 +267,8 @@ _4 add _2 _3
 "#;
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 0.0, 0.0).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 8.0).abs() < 1e-10);
     }
 
@@ -289,8 +284,8 @@ _3 neg _2
 "#;
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 0.0, 0.0).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result + 9.0).abs() < 1e-10);
     }
 
@@ -312,7 +307,7 @@ _3 neg _2
 
     #[test]
     fn test_llvm_vs_vm_consistency() {
-        use crate::vm::VirtualMachine;
+        use crate::backends::vm::VirtualMachine;
 
         let context = Context::create();
         let mut llvm_engine = LLVMEngine::new(4, 4, &context).unwrap();
@@ -351,8 +346,8 @@ _5 sqrt _4
 "#;
         let program = parse(code).unwrap();
 
-        let function = engine.compile_program(&program).unwrap();
-        let result = engine.run(function, 3.0, 4.0).unwrap();
+        engine.compile_program(&program).unwrap();
+        let result = engine.run(3.0, 4.0).unwrap();
         assert!((result - 5.0).abs() < 1e-10);
     }
 
