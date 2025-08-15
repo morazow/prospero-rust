@@ -1,4 +1,3 @@
-
 use std::fmt;
 
 pub type Value = usize;
@@ -100,8 +99,6 @@ pub fn parse(input: &str) -> Result<Program, ParseError> {
     }
     Ok(Program { vals })
 }
-
-
 
 #[cfg(test)]
 mod tests {
