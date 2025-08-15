@@ -1,3 +1,4 @@
+use crate::backends::EngineRunner;
 use crate::parser::{OpCode, Program, Value};
 use inkwell::FloatPredicate;
 use inkwell::OptimizationLevel;
@@ -10,9 +11,6 @@ use std::collections::HashMap;
 use std::error::Error;
 
 pub struct LLVMEngine<'ctx> {
-    width: u32,
-    height: u32,
-    image_buffer: Vec<u8>,
     context: &'ctx Context,
     module: Module<'ctx>,
     execution_engine: ExecutionEngine<'ctx>,
@@ -21,8 +19,7 @@ pub struct LLVMEngine<'ctx> {
 const FUNCTION_NAME: &str = "compute";
 
 impl<'ctx> LLVMEngine<'ctx> {
-    pub fn new(width: u32, height: u32, context: &'ctx Context) -> Result<Self, Box<dyn Error>> {
-        let size = (width * height * 3) as usize;
+    pub fn new(context: &'ctx Context) -> Result<Self, Box<dyn Error>> {
         let module = context.create_module("prospero");
 
         Target::initialize_all(&InitializationConfig::default());
@@ -32,16 +29,13 @@ impl<'ctx> LLVMEngine<'ctx> {
             .map_err(|e| format!("Could not create execution engine: {e:?}"))?;
 
         Ok(LLVMEngine {
-            width,
-            height,
-            image_buffer: vec![0; size],
             context,
             module,
             execution_engine,
         })
     }
 
-    fn compile_program(
+    pub fn compile_program(
         &mut self,
         program: &Program,
     ) -> Result<FunctionValue<'ctx>, Box<dyn Error>> {
@@ -166,8 +160,10 @@ impl<'ctx> LLVMEngine<'ctx> {
             }
         }
     }
+}
 
-    fn run(&self, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
+impl EngineRunner for LLVMEngine<'_> {
+    fn run(&self, _program: &Program, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
         unsafe {
             let compiled_fn: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(
                 self.execution_engine
@@ -177,69 +173,41 @@ impl<'ctx> LLVMEngine<'ctx> {
             Ok(compiled_fn(x, y))
         }
     }
-
-    pub fn render(&mut self, program: &Program) -> Result<(), Box<dyn Error>> {
-        self.compile_program(program)?;
-
-        for j in 0..self.height {
-            for i in 0..self.width {
-                let x = (i as f64 / self.width as f64) * 2.0 - 1.0;
-                let y = (j as f64 / self.height as f64) * 2.0 - 1.0;
-
-                let result = self.run(x, y)?;
-                let color = ((result + 1.0) / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
-
-                let offset = ((j * self.width + i) * 3) as usize;
-                self.image_buffer[offset] = color;
-                self.image_buffer[offset + 1] = color;
-                self.image_buffer[offset + 2] = color;
-            }
-        }
-
-        Ok(())
-    }
-
-    pub fn get_ppm(&self) -> Vec<u8> {
-        let header = format!("P6\n{} {}\n255\n", self.width, self.height);
-        let mut ppm = header.into_bytes();
-        ppm.extend(&self.image_buffer);
-        ppm
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::parse;
+    use crate::{BackendEngine, parser::parse, render};
 
     #[test]
     fn test_llvm_simple_const() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(0.0, 0.0).unwrap();
+        let result = engine.run(&program, 0.0, 0.0).unwrap();
         assert!((result - 0.5).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_variables() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 var-x\n_1 var-y\n_2 add _0 _1\n";
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(0.3, 0.7).unwrap();
+        let result = engine.run(&program, 0.3, 0.7).unwrap();
         assert!((result - 1.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_arithmetic_operations() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 10.0
 _1 const 3.0
@@ -250,14 +218,14 @@ _4 mul _2 _3
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(0.0, 0.0).unwrap();
+        let result = engine.run(&program, 0.0, 0.0).unwrap();
         assert!((result - 91.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_min_max() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 5.0
 _1 const 3.0
@@ -268,14 +236,14 @@ _4 add _2 _3
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(0.0, 0.0).unwrap();
+        let result = engine.run(&program, 0.0, 0.0).unwrap();
         assert!((result - 8.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_neg_square_sqrt() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 9.0
 _1 sqrt _0
@@ -285,24 +253,22 @@ _3 neg _2
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(0.0, 0.0).unwrap();
+        let result = engine.run(&program, 0.0, 0.0).unwrap();
         assert!((result + 9.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_render_simple() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let mut engine = LLVMEngine::new(&context).unwrap();
+        engine.compile_program(&program).unwrap();
 
-        engine.render(&program).unwrap();
-        let ppm = engine.get_ppm();
+        let ppm = render(2, &program, &BackendEngine::Llvm(engine)).unwrap();
 
         let expected_color = 191;
-        assert_eq!(ppm[11], expected_color);
-        assert_eq!(ppm[12], expected_color);
-        assert_eq!(ppm[13], expected_color);
+        assert_eq!(ppm[3], expected_color);
     }
 
     #[test]
@@ -310,8 +276,7 @@ _3 neg _2
         use crate::backends::vm::VirtualMachine;
 
         let context = Context::create();
-        let mut llvm_engine = LLVMEngine::new(4, 4, &context).unwrap();
-        let mut vm = VirtualMachine::new(4, 4);
+        let mut llvm_engine = LLVMEngine::new(&context).unwrap();
 
         let code = r#"
 _0 var-x
@@ -322,11 +287,10 @@ _4 sub _2 _3
 "#;
         let program = parse(code).unwrap();
 
-        llvm_engine.render(&program).unwrap();
-        vm.render(&program);
+        llvm_engine.compile_program(&program).unwrap();
+        let llvm_ppm = render(4, &program, &BackendEngine::Llvm(llvm_engine)).unwrap();
 
-        let llvm_ppm = llvm_engine.get_ppm();
-        let vm_ppm = vm.get_ppm();
+        let vm_ppm = render(4, &program, &BackendEngine::Vm(VirtualMachine::new())).unwrap();
 
         assert_eq!(llvm_ppm.len(), vm_ppm.len());
         assert_eq!(llvm_ppm, vm_ppm);
@@ -335,7 +299,7 @@ _4 sub _2 _3
     #[test]
     fn test_llvm_complex_expression() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 var-x
 _1 var-y
@@ -347,14 +311,14 @@ _5 sqrt _4
         let program = parse(code).unwrap();
 
         engine.compile_program(&program).unwrap();
-        let result = engine.run(3.0, 4.0).unwrap();
+        let result = engine.run(&program, 3.0, 4.0).unwrap();
         assert!((result - 5.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_error_undefined_reference() {
         let context = Context::create();
-        let mut engine = LLVMEngine::new(2, 2, &context).unwrap();
+        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 add _1 _2\n";
         let program = parse(code).unwrap();
 
