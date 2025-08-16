@@ -40,10 +40,10 @@ pub fn render(
     for j in 0..size {
         for i in 0..size {
             let x = (i as f64 / size as f64) * 2.0 - 1.0;
-            let y = (j as f64 / size as f64) * 2.0 - 1.0;
+            let y = 1.0 - (j as f64 / size as f64) * 2.0;
 
             let result = engine.run(program, x, y)?;
-            let color = ((result + 1.0) / 2.0 * 255.0).round().clamp(0.0, 255.0) as u8;
+            let color = if result < 0.0 { 255 } else { 0 };
 
             let offset = (j * size + i) as usize;
             image_buffer[offset] = color;

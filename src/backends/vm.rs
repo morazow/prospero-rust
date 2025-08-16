@@ -65,8 +65,16 @@ mod tests {
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
         let ppm = render(2, &program, &BackendEngine::Vm(VirtualMachine::default())).unwrap();
-        // 0.5 -> 0.75 * 255 = 191.25 -> 191
-        let expected_color = 191;
+        let expected_color = 0;
+        assert_eq!(ppm[3], expected_color);
+    }
+
+    #[test]
+    fn test_render_negative_value() {
+        let code = "_0 const -0.5\n";
+        let program = parse(code).unwrap();
+        let ppm = render(2, &program, &BackendEngine::Vm(VirtualMachine::default())).unwrap();
+        let expected_color = 255;
         assert_eq!(ppm[3], expected_color);
     }
 }

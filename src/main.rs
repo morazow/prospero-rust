@@ -8,7 +8,6 @@ use prospero::parser::parse;
 use prospero::render;
 use std::error::Error;
 use std::fs;
-use std::io::Write;
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -46,11 +45,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let image_buffer = render(size, &program, &backend_engine).unwrap();
+    let mut complete_data = format!("P5\n{size} {size}\n255\n").into_bytes();
+    complete_data.extend_from_slice(&image_buffer);
 
-    let file = std::fs::File::create(cli.output_path).unwrap();
-    let mut file = std::io::BufWriter::new(file);
-    write!(file, "P5\n{size} {size}\n255\n").unwrap();
-    file.write_all(&image_buffer).unwrap();
+    std::fs::write(&cli.output_path, &complete_data)?;
 
     Ok(())
 }

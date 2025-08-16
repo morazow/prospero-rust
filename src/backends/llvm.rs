@@ -267,7 +267,7 @@ _3 neg _2
 
         let ppm = render(2, &program, &BackendEngine::Llvm(engine)).unwrap();
 
-        let expected_color = 191;
+        let expected_color = 0;
         assert_eq!(ppm[3], expected_color);
     }
 
@@ -313,6 +313,20 @@ _5 sqrt _4
         engine.compile_program(&program).unwrap();
         let result = engine.run(&program, 3.0, 4.0).unwrap();
         assert!((result - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_llvm_render_negative_value() {
+        let code = "_0 const -0.5\n";
+        let program = parse(code).unwrap();
+        let context = Context::create();
+        let mut engine = LLVMEngine::new(&context).unwrap();
+        engine.compile_program(&program).unwrap();
+
+        let ppm = render(2, &program, &BackendEngine::Llvm(engine)).unwrap();
+
+        let expected_color = 255;
+        assert_eq!(ppm[3], expected_color);
     }
 
     #[test]

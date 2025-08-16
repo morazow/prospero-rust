@@ -1,0 +1,8 @@
+# Test program that should produce sharp black/white pattern
+_0 var-x
+_1 const 0.0
+_2 sub _0 _1
+_3 const 1.0
+_4 min _2 _3
+_5 const -1.0
+_6 max _4 _5
