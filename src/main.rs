@@ -36,15 +36,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let context = Context::create(); // to make borrow checker happy for now
     let backend_engine = match cli.backend {
-        BackendType::Vm => BackendEngine::Vm(VirtualMachine::new()),
-        BackendType::Llvm => {
-            let mut llvm_engine = LLVMEngine::new(&context)?;
-            llvm_engine.compile_program(&program)?;
-            BackendEngine::Llvm(llvm_engine)
-        }
+        BackendType::Vm => BackendEngine::Vm(VirtualMachine::new(&program)),
+        BackendType::Llvm => BackendEngine::Llvm(LLVMEngine::new(&context, &program)?),
     };
 
-    let image_buffer = render(size, &program, &backend_engine).unwrap();
+    let image_buffer = render(size, &backend_engine).unwrap();
     let mut complete_data = format!("P5\n{size} {size}\n255\n").into_bytes();
     complete_data.extend_from_slice(&image_buffer);
 

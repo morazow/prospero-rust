@@ -19,7 +19,7 @@ pub struct LLVMEngine<'ctx> {
 const FUNCTION_NAME: &str = "compute";
 
 impl<'ctx> LLVMEngine<'ctx> {
-    pub fn new(context: &'ctx Context) -> Result<Self, Box<dyn Error>> {
+    pub fn new(context: &'ctx Context, program: &'ctx Program) -> Result<Self, Box<dyn Error>> {
         let module = context.create_module("prospero");
 
         Target::initialize_all(&InitializationConfig::default());
@@ -28,14 +28,18 @@ impl<'ctx> LLVMEngine<'ctx> {
             .create_jit_execution_engine(OptimizationLevel::Default)
             .map_err(|e| format!("Could not create execution engine: {e:?}"))?;
 
-        Ok(LLVMEngine {
+        let mut engine = LLVMEngine {
             context,
             module,
             execution_engine,
-        })
+        };
+
+        engine.compile_program(program)?;
+
+        Ok(engine)
     }
 
-    pub fn compile_program(
+    fn compile_program(
         &mut self,
         program: &Program,
     ) -> Result<FunctionValue<'ctx>, Box<dyn Error>> {
@@ -163,7 +167,7 @@ impl<'ctx> LLVMEngine<'ctx> {
 }
 
 impl EngineRunner for LLVMEngine<'_> {
-    fn run(&self, _program: &Program, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
+    fn run(&self, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
         unsafe {
             let compiled_fn: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(
                 self.execution_engine
@@ -182,32 +186,28 @@ mod tests {
 
     #[test]
     fn test_llvm_simple_const() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 0.0, 0.0).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 0.5).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_variables() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 var-x\n_1 var-y\n_2 add _0 _1\n";
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 0.3, 0.7).unwrap();
+        let result = engine.run(0.3, 0.7).unwrap();
         assert!((result - 1.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_arithmetic_operations() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 10.0
 _1 const 3.0
@@ -216,16 +216,15 @@ _3 sub _0 _1
 _4 mul _2 _3
 "#;
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 0.0, 0.0).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 91.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_min_max() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 5.0
 _1 const 3.0
@@ -234,16 +233,15 @@ _3 max _0 _1
 _4 add _2 _3
 "#;
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 0.0, 0.0).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result - 8.0).abs() < 1e-10);
     }
 
     #[test]
     fn test_llvm_neg_square_sqrt() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 const 9.0
 _1 sqrt _0
@@ -251,9 +249,10 @@ _2 square _1
 _3 neg _2
 "#;
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 0.0, 0.0).unwrap();
+        let result = engine.run(0.0, 0.0).unwrap();
         assert!((result + 9.0).abs() < 1e-10);
     }
 
@@ -262,11 +261,9 @@ _3 neg _2
         let code = "_0 const 0.5\n";
         let program = parse(code).unwrap();
         let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
-        engine.compile_program(&program).unwrap();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        let ppm = render(2, &program, &BackendEngine::Llvm(engine)).unwrap();
-
+        let ppm = render(2, &BackendEngine::Llvm(engine)).unwrap();
         let expected_color = 0;
         assert_eq!(ppm[3], expected_color);
     }
@@ -274,9 +271,6 @@ _3 neg _2
     #[test]
     fn test_llvm_vs_vm_consistency() {
         use crate::backends::vm::VirtualMachine;
-
-        let context = Context::create();
-        let mut llvm_engine = LLVMEngine::new(&context).unwrap();
 
         let code = r#"
 _0 var-x
@@ -287,10 +281,11 @@ _4 sub _2 _3
 "#;
         let program = parse(code).unwrap();
 
-        llvm_engine.compile_program(&program).unwrap();
-        let llvm_ppm = render(4, &program, &BackendEngine::Llvm(llvm_engine)).unwrap();
+        let context = Context::create();
+        let llvm_engine = LLVMEngine::new(&context, &program).unwrap();
 
-        let vm_ppm = render(4, &program, &BackendEngine::Vm(VirtualMachine::new())).unwrap();
+        let llvm_ppm = render(4, &BackendEngine::Llvm(llvm_engine)).unwrap();
+        let vm_ppm = render(4, &BackendEngine::Vm(VirtualMachine::new(&program))).unwrap();
 
         assert_eq!(llvm_ppm.len(), vm_ppm.len());
         assert_eq!(llvm_ppm, vm_ppm);
@@ -298,8 +293,6 @@ _4 sub _2 _3
 
     #[test]
     fn test_llvm_complex_expression() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = r#"
 _0 var-x
 _1 var-y
@@ -309,9 +302,10 @@ _4 add _2 _3
 _5 sqrt _4
 "#;
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        engine.compile_program(&program).unwrap();
-        let result = engine.run(&program, 3.0, 4.0).unwrap();
+        let result = engine.run(3.0, 4.0).unwrap();
         assert!((result - 5.0).abs() < 1e-10);
     }
 
@@ -320,29 +314,23 @@ _5 sqrt _4
         let code = "_0 const -0.5\n";
         let program = parse(code).unwrap();
         let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
-        engine.compile_program(&program).unwrap();
+        let engine = LLVMEngine::new(&context, &program).unwrap();
 
-        let ppm = render(2, &program, &BackendEngine::Llvm(engine)).unwrap();
-
+        let ppm = render(2, &BackendEngine::Llvm(engine)).unwrap();
         let expected_color = 255;
         assert_eq!(ppm[3], expected_color);
     }
 
     #[test]
     fn test_llvm_error_undefined_reference() {
-        let context = Context::create();
-        let mut engine = LLVMEngine::new(&context).unwrap();
         let code = "_0 add _1 _2\n";
         let program = parse(code).unwrap();
+        let context = Context::create();
+        let result = LLVMEngine::new(&context, &program);
 
-        let result = engine.compile_program(&program);
         assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("Undefined value reference")
-        );
+        let _ = result.inspect_err(|err| {
+            assert!(err.to_string().contains("Undefined value reference"));
+        });
     }
 }
