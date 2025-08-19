@@ -1,7 +1,7 @@
 pub mod backends;
 pub mod parser;
 
-use crate::backends::{EngineRunner, llvm::LLVMEngine, vm::VirtualMachine};
+use crate::backends::{EngineRunner, asmjit::AsmJitEngine, llvm::LLVMEngine, vm::VirtualMachine};
 
 use clap::ValueEnum;
 use std::error::Error;
@@ -17,6 +17,7 @@ pub enum BackendType {
 pub enum BackendEngine<'ctx> {
     Vm(VirtualMachine<'ctx>),
     Llvm(LLVMEngine<'ctx>),
+    AsmJit(AsmJitEngine<'ctx>),
 }
 
 impl<'ctx> EngineRunner for BackendEngine<'ctx> {
@@ -24,6 +25,7 @@ impl<'ctx> EngineRunner for BackendEngine<'ctx> {
         match self {
             BackendEngine::Vm(vm) => vm.run(x, y),
             BackendEngine::Llvm(llvm) => llvm.run(x, y),
+            BackendEngine::AsmJit(asmjit) => asmjit.run(x, y),
         }
     }
 }
