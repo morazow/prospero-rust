@@ -1,4 +1,5 @@
 pub mod asmjit;
+pub mod asmjit_ffi;
 pub mod llvm;
 pub mod vm;
 

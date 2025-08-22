@@ -17,7 +17,7 @@ pub enum BackendType {
 pub enum BackendEngine<'ctx> {
     Vm(VirtualMachine<'ctx>),
     Llvm(LLVMEngine<'ctx>),
-    AsmJit(AsmJitEngine<'ctx>),
+    AsmJit(AsmJitEngine),
 }
 
 impl<'ctx> EngineRunner for BackendEngine<'ctx> {
