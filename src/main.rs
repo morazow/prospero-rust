@@ -2,6 +2,7 @@ use clap::Parser;
 use inkwell::context::Context;
 use prospero::BackendEngine;
 use prospero::BackendType;
+use prospero::backends::asmjit::AsmJitEngine;
 use prospero::backends::llvm::LLVMEngine;
 use prospero::backends::vm::VirtualMachine;
 use prospero::parser::parse;
@@ -38,6 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let backend_engine = match cli.backend {
         BackendType::Vm => BackendEngine::Vm(VirtualMachine::new(&program)),
         BackendType::Llvm => BackendEngine::Llvm(LLVMEngine::new(&context, &program)?),
+        BackendType::Asmjit => BackendEngine::AsmJit(AsmJitEngine::new(&program)?),
     };
 
     let image_buffer = render(size, &backend_engine).unwrap();

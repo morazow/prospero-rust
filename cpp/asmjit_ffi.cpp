@@ -83,12 +83,10 @@ private:
             return it2->second;
         }
 
-        // Loads a constant value.
         asmjit::x86::Mem const_(double value) {
             return c.newDoubleConst(asmjit::ConstPoolScope::kGlobal, value);
         }
 
-        // Moves operation (scalar double).
         template<typename X, typename Y>
         void movsd(const X& x, const Y& y) {
             has_avx ? c.vmovsd(x, y) : c.movsd(x, y);
@@ -108,7 +106,6 @@ private:
                 c.comment(full_comment.c_str());
             };
 
-            // Creates function signature: double(double x, double y)
             auto func = c.addFunc(asmjit::FuncSignature::build<double, double, double>(asmjit::CallConvId::kCDecl));
             auto x_param = c.newXmm("x");
             auto y_param = c.newXmm("y");
@@ -242,20 +239,32 @@ public:
     CompiledFunction compiledFunction = nullptr;
 
     double run(const double x, const double y) const override {
-        std::cout << "In ARM Compiler run" << std::endl;
-        if (compiledFunction) {
-            return compiledFunction(x, y);
-        }
-        return 0.0; // TODO: Fallback
+        return compiledFunction(x, y);
     }
 
     static std::unique_ptr<JitCompiler> compile(const CProgram* program) {
-        if (!program) {
-            return nullptr;
+        asmjit::CodeHolder code;
+        code.init(runtime().environment(), runtime().cpuFeatures());
+
+        asmjit::StringLogger logger;
+        logger.setFlags(asmjit::FormatFlags::kMachineCode);
+        code.setLogger(&logger);
+
+        asmjit::a64::Compiler c(&code);
+
+        ArmCodeEmitter emitter(c);
+        emitter.emit(program);
+
+        asmjit::Error err = c.finalize();
+        if (err != asmjit::kErrorOk) {
+            throw std::runtime_error("AsmJit compilation failed");
         }
-        // TODO: Implement ARM assembly generation
+
+        CompiledFunction compiledFunction;
+        runtime().add(&compiledFunction, &code);
+
         auto compiler = std::make_unique<ArmCompiler>();
-        // For now, return null function
+        compiler->compiledFunction = compiledFunction;
         return compiler;
     }
 
@@ -265,6 +274,152 @@ private:
         static asmjit::JitRuntime instance;
         return instance;
     }
+
+    // Emitter for Aarch64 code.
+    struct ArmCodeEmitter {
+        asmjit::a64::Compiler& c;
+
+        // A register holds either 64-bit integer or 64-bit floating point value.
+        struct Register {
+            uint32_t idx;
+            asmjit::a64::Vec xmm;
+            Register(uint32_t idx) : idx(idx), xmm() {}
+        };
+
+        std::map<uint32_t, Register> registers;
+
+        ArmCodeEmitter(asmjit::a64::Compiler& c): c(c) {
+        }
+
+        Register& get_register(uint32_t regId) {
+            auto it = registers.find(regId);
+            if (it != registers.end())
+                return it->second;
+            auto [it2, inserted] = registers.emplace(regId, Register(regId));
+            return it2->second;
+        }
+
+        asmjit::a64::Mem const_(double value) {
+            return c.newDoubleConst(asmjit::ConstPoolScope::kGlobal, value);
+        }
+
+        void emit(const CProgram* program) {
+            if (!program || program->count == 0) {
+                throw std::runtime_error("Empty program");
+            }
+
+            auto comment = [this](const std::string& text) {
+                std::string full_comment = "### " + text;
+                c.comment(full_comment.c_str());
+            };
+
+            auto func = c.addFunc(asmjit::FuncSignature::build<double, double, double>(asmjit::CallConvId::kCDecl));
+            auto x_param = c.newVecD("x");
+            auto y_param = c.newVecD("y");
+            func->setArg(0, x_param);
+            func->setArg(1, y_param);
+
+
+            for (size_t i = 0; i < program->count; i++) {
+                const auto& op = program->operations[i];
+                emit_operation(op, x_param, y_param, comment);
+            }
+
+            // Returns result of the last instruction
+            auto last_id = program->operations[program->count - 1].id;
+            Register& result_reg = get_register(last_id);
+            c.ret(result_reg.xmm);
+            c.endFunc();
+        }
+
+        void emit_operation(const COperation& op,
+                          const asmjit::a64::Vec& x_param,
+                          const asmjit::a64::Vec& y_param,
+                          std::function<void(const std::string&)> comment) {
+
+            Register& result_reg = get_register(op.id);
+            result_reg.xmm = c.newVecD();
+
+            switch (op.kind) {
+                case OP_CONSTANT: {
+                    double value = op.data.constant_value;
+                    comment("const (id=" + std::to_string(op.id) + ", value=" + std::to_string(value) + ")");
+                    c.ldr(result_reg.xmm, const_(value));
+                    break;
+                }
+                case OP_VARIABLE_X: {
+                    comment("var-x (id=" + std::to_string(op.id) + ")");
+                    c.fmov(result_reg.xmm, x_param);
+                    break;
+                }
+                case OP_VARIABLE_Y: {
+                    comment("var-y (id=" + std::to_string(op.id) + ")");
+                    c.fmov(result_reg.xmm, y_param);
+                    break;
+                }
+                case OP_ADD: {
+                    Register& left_reg = get_register(op.data.binary.left);
+                    Register& right_reg = get_register(op.data.binary.right);
+                    comment("add (id=" + std::to_string(op.id) + ", left=" + std::to_string(op.data.binary.left) +
+                           ", right=" + std::to_string(op.data.binary.right) + ")");
+                    c.fadd(result_reg.xmm, left_reg.xmm, right_reg.xmm);
+                    break;
+                }
+                case OP_SUB: {
+                    Register& left_reg = get_register(op.data.binary.left);
+                    Register& right_reg = get_register(op.data.binary.right);
+                    comment("sub (id=" + std::to_string(op.id) + ", left=" + std::to_string(op.data.binary.left) +
+                           ", right=" + std::to_string(op.data.binary.right) + ")");
+                    c.fsub(result_reg.xmm, left_reg.xmm, right_reg.xmm);
+                    break;
+                }
+                case OP_MUL: {
+                    Register& left_reg = get_register(op.data.binary.left);
+                    Register& right_reg = get_register(op.data.binary.right);
+                    comment("mul (id=" + std::to_string(op.id) + ", left=" + std::to_string(op.data.binary.left) +
+                           ", right=" + std::to_string(op.data.binary.right) + ")");
+                    c.fmul(result_reg.xmm, left_reg.xmm, right_reg.xmm);
+                    break;
+                }
+                case OP_MIN: {
+                    Register& left_reg = get_register(op.data.binary.left);
+                    Register& right_reg = get_register(op.data.binary.right);
+                    comment("min (id=" + std::to_string(op.id) + ", left=" + std::to_string(op.data.binary.left) +
+                           ", right=" + std::to_string(op.data.binary.right) + ")");
+                    c.fmin(result_reg.xmm, left_reg.xmm, right_reg.xmm);
+                    break;
+                }
+                case OP_MAX: {
+                    Register& left_reg = get_register(op.data.binary.left);
+                    Register& right_reg = get_register(op.data.binary.right);
+                    comment("max (id=" + std::to_string(op.id) + ", left=" + std::to_string(op.data.binary.left) +
+                           ", right=" + std::to_string(op.data.binary.right) + ")");
+                    c.fmax(result_reg.xmm, left_reg.xmm, right_reg.xmm);
+                    break;
+                }
+                case OP_NEG: {
+                    Register& operand_reg = get_register(op.data.unary.operand);
+                    comment("neg (id=" + std::to_string(op.id) + ", operand=" + std::to_string(op.data.unary.operand) + ")");
+                    c.fneg(result_reg.xmm, operand_reg.xmm);
+                    break;
+                }
+                case OP_SQUARE: {
+                    Register& operand_reg = get_register(op.data.unary.operand);
+                    comment("square (id=" + std::to_string(op.id) + ", operand=" + std::to_string(op.data.unary.operand) + ")");
+                    c.fmul(result_reg.xmm, operand_reg.xmm, operand_reg.xmm);
+                    break;
+                }
+                case OP_SQRT: {
+                    Register& operand_reg = get_register(op.data.unary.operand);
+                    comment("sqrt (id=" + std::to_string(op.id) + ", operand=" + std::to_string(op.data.unary.operand) + ")");
+                    c.fsqrt(result_reg.xmm, operand_reg.xmm);
+                    break;
+                }
+                default:
+                    throw std::runtime_error("Unsupported operation: " + std::to_string(op.kind));
+            }
+        }
+    };
 };
 
 // C FFI Implementation
@@ -278,7 +433,6 @@ CJitCompiler* create_compiler(const CProgram* program) {
     try {
         std::unique_ptr<JitCompiler> compiler;
 
-        // Detect architecture and create appropriate compiler
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
         compiler = X86Compiler::compile(program);
 #elif defined(__aarch64__) || defined(_M_ARM64)

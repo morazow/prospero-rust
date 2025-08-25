@@ -12,6 +12,8 @@ pub enum BackendType {
     Vm,
     /// Use the LLVM JIT backend.
     Llvm,
+    /// Use the AsmJit backend.
+    Asmjit,
 }
 
 pub enum BackendEngine<'ctx> {

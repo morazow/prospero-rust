@@ -24,23 +24,6 @@ impl EngineRunner for AsmJitEngine {
     }
 }
 
-// pub struct AsmJitEngine<'ctx> {
-//     program: &'ctx Program,
-// }
-
-// impl<'ctx> AsmJitEngine<'ctx> {
-//     pub fn new(program: &'ctx Program) -> Self {
-//         AsmJitEngine { program }
-//     }
-// }
-
-// impl EngineRunner for AsmJitEngine<'_> {
-//     fn run(&self, x: f64, y: f64) -> Result<f64, Box<dyn Error>> {
-//         //
-//         Ok(0.0)
-//     }
-// }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,7 +51,13 @@ mod tests {
     #[test]
     fn test_asmjit_arithmetic() {
         // (10 - 3) * 2 = 14
-        let code = "_0 const 10.0\n_1 const 3.0\n_2 sub _0 _1\n_3 const 2.0\n_4 mul _2 _3\n";
+        let code = r#"
+            _0 const 10.0
+            _1 const 3.0
+            _2 sub _0 _1
+            _3 const 2.0
+            _4 mul _2 _3
+        "#;
         let program = parse(code).unwrap();
         let engine = AsmJitEngine::new(&program).unwrap();
         let result = engine.run(0.0, 0.0).unwrap();
@@ -87,15 +76,21 @@ mod tests {
     #[test]
     fn test_asmjit_complex_expression() {
         // x + y - 1
-        let code = "_0 var-x\n_1 var-y\n_2 add _0 _1\n_3 const 1.0\n_4 sub _2 _3\n";
+        let code = r#"
+            _0 var-x
+            _1 var-y
+            _2 add _0 _1
+            _3 const 1.0
+            _4 sub _2 _3
+        "#;
         let program = parse(code).unwrap();
         let engine = AsmJitEngine::new(&program).unwrap();
 
         let result1 = engine.run(1.0, 2.0).unwrap();
-        assert_eq!(result1, 2.0); // 1 + 2 - 1 = 2
+        assert!((result1 - 2.0).abs() < 1e-10); // 1 + 2 - 1 = 2
 
         let result2 = engine.run(0.5, 0.2).unwrap();
-        assert_eq!(result2, -0.3); // 0.5 + 0.2 - 1 = -0.3
+        assert!((result2 + 0.3).abs() < 1e-10); // 0.5 + 0.2 - 1 = -0.3
     }
 
     #[test]

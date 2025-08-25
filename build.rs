@@ -15,7 +15,6 @@ fn main() {
             &format!("{manifest_dir}/cpp"),
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_CXX_COMPILER=clang++",
-            &format!("-DASMJIT_DIR={manifest_dir}/cpp/asmjit"),
         ])
         .current_dir(&cmake_build_dir)
         .output()
@@ -41,12 +40,17 @@ fn main() {
         );
     }
 
-    // Link the built library
+    // Link the built libraries
     println!(
-        "cargo:rustc-link-search=native={}/lib",
+        "cargo:rustc-link-search=native={}",
+        cmake_build_dir.display()
+    );
+    println!(
+        "cargo:rustc-link-search=native={}/asmjit",
         cmake_build_dir.display()
     );
     println!("cargo:rustc-link-lib=static=asmjit_ffi");
+    println!("cargo:rustc-link-lib=static=asmjit");
 
     println!("cargo:rerun-if-changed=cpp/");
     println!("cargo:rerun-if-changed=libraries/");

@@ -209,12 +209,12 @@ mod tests {
     #[test]
     fn test_llvm_arithmetic_operations() {
         let code = r#"
-_0 const 10.0
-_1 const 3.0
-_2 add _0 _1
-_3 sub _0 _1
-_4 mul _2 _3
-"#;
+            _0 const 10.0
+            _1 const 3.0
+            _2 add _0 _1
+            _3 sub _0 _1
+            _4 mul _2 _3
+        "#;
         let program = parse(code).unwrap();
         let context = Context::create();
         let engine = LLVMEngine::new(&context, &program).unwrap();
@@ -226,12 +226,12 @@ _4 mul _2 _3
     #[test]
     fn test_llvm_min_max() {
         let code = r#"
-_0 const 5.0
-_1 const 3.0
-_2 min _0 _1
-_3 max _0 _1
-_4 add _2 _3
-"#;
+            _0 const 5.0
+            _1 const 3.0
+            _2 min _0 _1
+            _3 max _0 _1
+            _4 add _2 _3
+        "#;
         let program = parse(code).unwrap();
         let context = Context::create();
         let engine = LLVMEngine::new(&context, &program).unwrap();
@@ -243,11 +243,11 @@ _4 add _2 _3
     #[test]
     fn test_llvm_neg_square_sqrt() {
         let code = r#"
-_0 const 9.0
-_1 sqrt _0
-_2 square _1
-_3 neg _2
-"#;
+            _0 const 9.0
+            _1 sqrt _0
+            _2 square _1
+            _3 neg _2
+        "#;
         let program = parse(code).unwrap();
         let context = Context::create();
         let engine = LLVMEngine::new(&context, &program).unwrap();
@@ -273,12 +273,12 @@ _3 neg _2
         use crate::backends::vm::VirtualMachine;
 
         let code = r#"
-_0 var-x
-_1 var-y
-_2 add _0 _1
-_3 const 1
-_4 sub _2 _3
-"#;
+            _0 var-x
+            _1 var-y
+            _2 add _0 _1
+            _3 const 1
+            _4 sub _2 _3
+        "#;
         let program = parse(code).unwrap();
 
         let context = Context::create();
@@ -294,13 +294,13 @@ _4 sub _2 _3
     #[test]
     fn test_llvm_complex_expression() {
         let code = r#"
-_0 var-x
-_1 var-y
-_2 square _0
-_3 square _1
-_4 add _2 _3
-_5 sqrt _4
-"#;
+            _0 var-x
+            _1 var-y
+            _2 square _0
+            _3 square _1
+            _4 add _2 _3
+            _5 sqrt _4
+        "#;
         let program = parse(code).unwrap();
         let context = Context::create();
         let engine = LLVMEngine::new(&context, &program).unwrap();

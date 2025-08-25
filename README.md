@@ -2,7 +2,7 @@
 
 This is my implementation of the [prospero](https://www.mattkeeter.com/projects/prospero/) challenge.
 
-I picked up this challenge to deep dive into Just in Time (JIT) compilation and code generation.
+I picked up this challenge to deep dive into Just in Time (JIT) compilation and code generation. For this, I used two backends [LLVM](https://llvm.org) and [AsmJit](https://asmjit.com).
 
 ## Usage
 

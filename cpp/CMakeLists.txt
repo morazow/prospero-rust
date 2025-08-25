@@ -20,16 +20,17 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_DEBUG} -O3")
 
 set(LIBRARIES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../libraries)
 
-# Force static library builds
-# set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
-
 # Set AsmJit directory for FFI to find it
 set(ASMJIT_DIR "${LIBRARIES_DIR}/asmjit" CACHE PATH "AsmJit directory")
 
-set(ASMJIT_STATIC ON)
-set(ASMJIT_BUILD_RELEASE ON)
-set(ASMJIT_NO_FOREIGN ON)
-set(ASMJIT_NO_DEPRECATED ON)
+# Configure AsmJit build options
+set(ASMJIT_STATIC ON CACHE BOOL "Build AsmJit as static library")
+set(ASMJIT_BUILD_RELEASE ON CACHE BOOL "Build AsmJit in release mode")
+set(ASMJIT_NO_FOREIGN ON CACHE BOOL "Disable foreign code")
+set(ASMJIT_NO_DEPRECATED ON CACHE BOOL "Disable deprecated APIs")
+
+# Add AsmJit as a subdirectory
+add_subdirectory(${ASMJIT_DIR} ${CMAKE_BINARY_DIR}/asmjit)
 
 # Create the FFI wrapper library
 add_library(asmjit_ffi STATIC
@@ -37,11 +38,7 @@ add_library(asmjit_ffi STATIC
     asmjit_ffi.hpp
 )
 
-target_link_libraries(asmjit_ffi asmjit)
+# Link against AsmJit
+target_link_libraries(asmjit_ffi PUBLIC asmjit::asmjit)
 target_include_directories(asmjit_ffi PUBLIC .)
-target_include_directories(asmjit_ffi PRIVATE ${LIBRARIES_DIR}/asmjit/src)
-
-# Set output directory
-set_target_properties(asmjit_ffi PROPERTIES
-    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib
-)
+target_include_directories(asmjit_ffi PRIVATE ${ASMJIT_DIR}/src)
