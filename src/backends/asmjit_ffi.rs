@@ -1,75 +1,91 @@
 //! Low-level FFI bindings for AsmJit C++ backend
 use crate::parser::{OpCode, Program};
 use std::error::Error;
-use std::ffi::CString;
 
 unsafe extern "C" {
-    fn create_compiler(program: *const CppProgram) -> *mut CppJitCompiler;
-    fn evaluate(compiler: *const CppJitCompiler, x: f64, y: f64) -> f64;
-    fn destroy_compiler(compiler: *const CppJitCompiler);
-
-    // C++ object creation functions
-    fn create_cpp_program(instructions: *const *mut CppInstruction, size: usize)
-    -> *mut CppProgram;
-    fn destroy_cpp_program(program: *mut CppProgram);
-    fn create_constant_operation(value: f64) -> *mut CppOperation;
-    fn create_variable_operation(name: *const std::os::raw::c_char) -> *mut CppOperation;
-    fn create_add_operation(left: u32, right: u32) -> *mut CppOperation;
-    fn create_sub_operation(left: u32, right: u32) -> *mut CppOperation;
-    fn create_mul_operation(left: u32, right: u32) -> *mut CppOperation;
-    fn create_min_operation(left: u32, right: u32) -> *mut CppOperation;
-    fn create_max_operation(left: u32, right: u32) -> *mut CppOperation;
-    fn create_neg_operation(operand: u32) -> *mut CppOperation;
-    fn create_square_operation(operand: u32) -> *mut CppOperation;
-    fn create_sqrt_operation(operand: u32) -> *mut CppOperation;
-    fn create_instruction(id: u32, operation: *mut CppOperation) -> *mut CppInstruction;
-    fn destroy_operation(operation: *mut CppOperation);
-    fn destroy_instruction(instruction: *mut CppInstruction);
+    fn create_compiler(program: *const CProgram) -> *mut CJitCompiler;
+    fn evaluate_compiler(compiler: *const CJitCompiler, x: f64, y: f64) -> f64;
+    fn destroy_compiler(compiler: *mut CJitCompiler);
 }
 
-// Opaque types for C++ objects
+// Compatible structures
 #[repr(C)]
-pub struct CppJitCompiler {
+pub struct CJitCompiler {
     _private: [u8; 0],
 }
 
 #[repr(C)]
-pub struct CppProgram {
-    _private: [u8; 0],
+struct CProgram {
+    operations: *const COperation,
+    count: usize,
 }
 
 #[repr(C)]
-pub struct CppOperation {
-    _private: [u8; 0],
+struct COperation {
+    id: u32,
+    kind: OpKind,
+    data: OpData,
 }
 
 #[repr(C)]
-pub struct CppInstruction {
-    _private: [u8; 0],
+#[derive(Clone, Copy)]
+enum OpKind {
+    Constant = 0,
+    VariableX = 1,
+    VariableY = 2,
+    Add = 3,
+    Sub = 4,
+    Mul = 5,
+    Min = 6,
+    Max = 7,
+    Neg = 8,
+    Square = 9,
+    Sqrt = 10,
+}
+
+#[repr(C)]
+union OpData {
+    constant_value: f64,
+    binary: BinaryOpData,
+    unary: UnaryOpData,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BinaryOpData {
+    left: u32,
+    right: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct UnaryOpData {
+    operand: u32,
 }
 
 /// RAII wrapper for C++ JitCompiler
 pub struct JitCompilerHandle {
-    compiler: *mut CppJitCompiler,
+    compiler: *mut CJitCompiler,
 }
 
 impl JitCompilerHandle {
     pub fn new(program: &Program) -> Result<Self, Box<dyn Error>> {
-        let cpp_program = convert_program_to_cpp(program)?;
+        let c_operations = convert_program(program)?;
+        let c_program = CProgram {
+            operations: c_operations.as_ptr(),
+            count: c_operations.len(),
+        };
 
-        let compiler = unsafe { create_compiler(cpp_program) };
+        let compiler = unsafe { create_compiler(&c_program) };
         if compiler.is_null() {
-            unsafe { destroy_cpp_program(cpp_program as *mut _) };
             return Err("Failed to create AsmJit compiler".into());
         }
-
-        unsafe { destroy_cpp_program(cpp_program as *mut _) };
 
         Ok(JitCompilerHandle { compiler })
     }
 
     pub fn evaluate(&self, x: f64, y: f64) -> f64 {
-        unsafe { evaluate(self.compiler, x, y) }
+        unsafe { evaluate_compiler(self.compiler, x, y) }
     }
 }
 
@@ -85,67 +101,113 @@ impl Drop for JitCompilerHandle {
 unsafe impl Send for JitCompilerHandle {}
 unsafe impl Sync for JitCompilerHandle {}
 
-/// Convert Rust Program to C++ Program structure
-fn convert_program_to_cpp(program: &Program) -> Result<*const CppProgram, Box<dyn Error>> {
-    let mut cpp_instructions: Vec<*mut CppInstruction> = Vec::new();
+/// Converts Rust Program to COperation array
+fn convert_program(program: &Program) -> Result<Vec<COperation>, Box<dyn Error>> {
+    let mut c_operations = Vec::with_capacity(program.vals.len());
 
-    // Convert each Rust instruction to C++ instruction
     for instruction in &program.vals {
-        let cpp_operation = convert_operation_to_cpp(&instruction.op)?;
-        let cpp_instruction = unsafe { create_instruction(instruction.id as u32, cpp_operation) };
-        if cpp_instruction.is_null() {
-            // Clean up on error
-            for instr in &cpp_instructions {
-                unsafe { destroy_instruction(*instr) };
-            }
-            unsafe { destroy_operation(cpp_operation) };
-            return Err("Failed to create C++ instruction".into());
-        }
-        cpp_instructions.push(cpp_instruction);
+        let (kind, data) = convert_opcode(&instruction.op)?;
+        c_operations.push(COperation {
+            id: instruction.id as u32,
+            kind,
+            data,
+        });
     }
 
-    // Create C++ Program from instructions
-    let cpp_program =
-        unsafe { create_cpp_program(cpp_instructions.as_ptr(), cpp_instructions.len()) };
-
-    if cpp_program.is_null() {
-        // Clean up on error
-        for instr in &cpp_instructions {
-            unsafe { destroy_instruction(*instr) };
-        }
-        return Err("Failed to create C++ program".into());
-    }
-
-    Ok(cpp_program)
+    Ok(c_operations)
 }
 
-/// Convert Rust OpCode to C++ Operation
-fn convert_operation_to_cpp(op: &OpCode) -> Result<*mut CppOperation, Box<dyn Error>> {
-    let cpp_op = unsafe {
-        match op {
-            OpCode::Const(value) => create_constant_operation(*value),
-            OpCode::VarX => {
-                let var_name = CString::new("x")?;
-                create_variable_operation(var_name.as_ptr())
-            }
-            OpCode::VarY => {
-                let var_name = CString::new("y")?;
-                create_variable_operation(var_name.as_ptr())
-            }
-            OpCode::Add(left, right) => create_add_operation(*left as u32, *right as u32),
-            OpCode::Sub(left, right) => create_sub_operation(*left as u32, *right as u32),
-            OpCode::Mul(left, right) => create_mul_operation(*left as u32, *right as u32),
-            OpCode::Min(left, right) => create_min_operation(*left as u32, *right as u32),
-            OpCode::Max(left, right) => create_max_operation(*left as u32, *right as u32),
-            OpCode::Neg(operand) => create_neg_operation(*operand as u32),
-            OpCode::Square(operand) => create_square_operation(*operand as u32),
-            OpCode::Sqrt(operand) => create_sqrt_operation(*operand as u32),
-        }
+/// Converts Rust OpCode to C OpKind and OpData
+fn convert_opcode(op: &OpCode) -> Result<(OpKind, OpData), Box<dyn Error>> {
+    let (kind, data) = match op {
+        OpCode::Const(value) => (
+            OpKind::Constant,
+            OpData {
+                constant_value: *value,
+            },
+        ),
+        OpCode::VarX => (
+            OpKind::VariableX,
+            OpData {
+                constant_value: 0.0,
+            }, // Unused
+        ),
+        OpCode::VarY => (
+            OpKind::VariableY,
+            OpData {
+                constant_value: 0.0,
+            }, // Unused
+        ),
+        OpCode::Add(left, right) => (
+            OpKind::Add,
+            OpData {
+                binary: BinaryOpData {
+                    left: *left as u32,
+                    right: *right as u32,
+                },
+            },
+        ),
+        OpCode::Sub(left, right) => (
+            OpKind::Sub,
+            OpData {
+                binary: BinaryOpData {
+                    left: *left as u32,
+                    right: *right as u32,
+                },
+            },
+        ),
+        OpCode::Mul(left, right) => (
+            OpKind::Mul,
+            OpData {
+                binary: BinaryOpData {
+                    left: *left as u32,
+                    right: *right as u32,
+                },
+            },
+        ),
+        OpCode::Min(left, right) => (
+            OpKind::Min,
+            OpData {
+                binary: BinaryOpData {
+                    left: *left as u32,
+                    right: *right as u32,
+                },
+            },
+        ),
+        OpCode::Max(left, right) => (
+            OpKind::Max,
+            OpData {
+                binary: BinaryOpData {
+                    left: *left as u32,
+                    right: *right as u32,
+                },
+            },
+        ),
+        OpCode::Neg(operand) => (
+            OpKind::Neg,
+            OpData {
+                unary: UnaryOpData {
+                    operand: *operand as u32,
+                },
+            },
+        ),
+        OpCode::Square(operand) => (
+            OpKind::Square,
+            OpData {
+                unary: UnaryOpData {
+                    operand: *operand as u32,
+                },
+            },
+        ),
+        OpCode::Sqrt(operand) => (
+            OpKind::Sqrt,
+            OpData {
+                unary: UnaryOpData {
+                    operand: *operand as u32,
+                },
+            },
+        ),
     };
 
-    if cpp_op.is_null() {
-        return Err(format!("Failed to create C++ operation for {op:?}").into());
-    }
-
-    Ok(cpp_op)
+    Ok((kind, data))
 }
